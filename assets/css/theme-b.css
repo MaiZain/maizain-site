@@ -48,11 +48,6 @@ h1,h2,h3{font-weight:800}
 .page-hero p{color:var(--muted)}
 .card,.prod{border-color:#E3EEF7}
 .main-prod{background:#F5FBFE}
-.site-footer{background:#F5FBFE;color:#25406A}
-.site-footer h3{color:var(--navy)}
-.site-footer a{color:#25406A}
-.site-footer a:hover{color:var(--blue)}
-.foot-bottom{border-color:#DCE9F4}
 .lineup{background:linear-gradient(to bottom,transparent calc(100% - 44px),#EAF7FD 0)}
 .floor{display:none}
 .quick{padding-top:24px}

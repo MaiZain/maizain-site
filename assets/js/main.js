@@ -50,3 +50,79 @@
     });
   }
 })();
+
+/* GA4: contact & form click events */
+(function () {
+  document.addEventListener('click', function (e) {
+    var a = e.target.closest && e.target.closest('a[href]');
+    if (!a || typeof gtag !== 'function') return;
+    var h = a.getAttribute('href') || '', ev = null, p = {link_url: h};
+    if (/wa\.me|whatsapp/i.test(h)) ev = 'whatsapp_click';
+    else if (/^tel:/i.test(h)) ev = 'phone_click';
+    else if (/^mailto:/i.test(h)) ev = 'email_click';
+    else if (/script\.google\.com/.test(h)) {
+      ev = /p=order/.test(h) ? 'order_form_open' : /p=reg/.test(h) ? 'register_form_open' : 'staff_login_click';
+    } else if (/maps\.app\.goo\.gl|google\.[a-z.]+\/maps/.test(h)) ev = 'map_click';
+    if (ev) { p.page = location.pathname; gtag('event', ev, p); }
+  });
+})();
+
+/* 3D tilt for product images (mouse hover or touch) */
+(function () {
+  if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  document.querySelectorAll('.tilt, .tilt-soft').forEach(function (el) {
+    var soft = el.classList.contains('tilt-soft'), max = soft ? 6 : 14, raf = 0;
+    function move(e) {
+      if (soft && e.pointerType === 'touch') return;
+      var r = el.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(function () {
+        el.classList.add('is-tilting');
+        el.style.setProperty('--gx', (x * 100) + '%'); el.style.setProperty('--gy', (y * 100) + '%');
+        el.style.transform = 'perspective(900px) rotateX(' + ((0.5 - y) * max).toFixed(2) + 'deg) rotateY(' + ((x - 0.5) * max).toFixed(2) + 'deg)' + (soft ? '' : ' scale(1.04)');
+      });
+    }
+    function reset() { cancelAnimationFrame(raf); el.classList.remove('is-tilting'); el.style.transform = ''; }
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerdown', move);
+    el.addEventListener('pointerleave', reset);
+    el.addEventListener('pointerup', function (e) { if (e.pointerType === 'touch') setTimeout(reset, 350); });
+    el.addEventListener('pointercancel', reset);
+  });
+})();
+
+/* Flip book on the coupons page */
+(function () {
+  document.querySelectorAll('[data-fbook]').forEach(function (bk) {
+    var pages = [].slice.call(bk.querySelectorAll('.fb-page')), n = pages.length, idx = 0;
+    var ar = (document.documentElement.lang || '').indexOf('ar') === 0;
+    var cap = bk.querySelector('.fb-cap'), cnt = bk.querySelector('.fb-count');
+    var prevB = bk.querySelector('[data-fb-prev]'), nextB = bk.querySelector('[data-fb-next]');
+    pages.forEach(function (p, i) { p.style.zIndex = String(n - i); });
+    function ui() {
+      var p = pages[Math.min(idx, n - 1)];
+      cap.textContent = p.getAttribute(ar ? 'data-cap-ar' : 'data-cap-en');
+      cnt.textContent = (idx + 1) + ' / ' + n;
+      prevB.disabled = idx === 0; nextB.disabled = idx >= n - 1;
+      bk.classList.toggle('is-open', idx > 0);
+    }
+    function next() { if (idx < n - 1) { pages[idx].classList.add('flipped'); idx++; ui(); } }
+    function prev() { if (idx > 0) { idx--; pages[idx].classList.remove('flipped'); ui(); } }
+    nextB.addEventListener('click', next); prevB.addEventListener('click', prev);
+    var stage = bk.querySelector('.fb-stage'), sx = null, sy = null;
+    stage.addEventListener('pointerdown', function (e) { sx = e.clientX; sy = e.clientY; });
+    stage.addEventListener('pointerup', function (e) {
+      if (sx === null) return;
+      var dx = e.clientX - sx, dy = e.clientY - sy; sx = null;
+      if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) { dx < 0 ? next() : prev(); return; }
+      var r = stage.getBoundingClientRect();
+      ((e.clientX - r.left) / r.width < 0.3) ? prev() : next();
+    });
+    bk.tabIndex = 0;
+    bk.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowRight') { ar ? prev() : next(); e.preventDefault(); }
+      if (e.key === 'ArrowLeft') { ar ? next() : prev(); e.preventDefault(); }
+    });
+    ui();
+  });
+})();
