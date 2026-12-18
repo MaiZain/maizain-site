@@ -536,6 +536,55 @@ body:has(.staff-main){margin:0;background:#fff}
 .v360-hint{color:var(--muted);font-size:14px;margin:8px 0 0;text-align:center}
 .fb-leaf{width:100%;height:100%;background-image:url(../img/coupons/leaves.webp);background-size:100% 1100%;background-repeat:no-repeat}
 
+/* ---------- Gallon accessories ---------- */
+.acc-banner{border-radius:24px;overflow:hidden;margin-bottom:26px;box-shadow:0 14px 34px rgba(10,35,71,.10)}
+.acc-banner img{display:block;width:100%;height:auto}
+.acc-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.acc-grid.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media (max-width:820px){.acc-grid,.acc-grid.two{grid-template-columns:1fr}}
+.acc-card{display:block;background:#fff;border:1px solid #E3EEF7;border-radius:22px;padding:14px 16px 18px;text-decoration:none;color:var(--navy);transition:transform .25s,box-shadow .25s}
+.acc-card:hover{transform:translateY(-4px);box-shadow:0 14px 34px rgba(10,35,71,.10)}
+.acc-card .img{border-radius:16px;overflow:hidden;background:#fff}
+.acc-card img{display:block;width:100%;height:auto}
+.acc-card h3{font-size:18px;margin:12px 0 4px}
+.acc-card p{font-size:14px;color:var(--muted);margin:0}
+.acc-more{display:inline-block;margin-top:10px;color:#0057B8;font-weight:700;font-size:14px}
+.crumbs{font-size:14px;color:var(--muted);margin-bottom:16px}.crumbs a{color:#0057B8}
+.acc-top{display:grid;grid-template-columns:1.1fr 1fr;gap:30px;align-items:start}
+@media (max-width:900px){.acc-top{grid-template-columns:1fr}}
+.acc-gal{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.acc-gal .img{border-radius:20px;overflow:hidden;border:1px solid #E3EEF7;background:#fff}
+.acc-gal img{display:block;width:100%;height:auto}
+.acc-info h1{font-size:clamp(28px,4vw,40px);color:var(--navy);margin:8px 0 10px}
+.acc-short{font-size:18px;color:#3c4d66;line-height:1.7}
+.acc-price{display:inline-block;background:#FFF2DE;color:#8a4f00;font-weight:800;border-radius:999px;padding:6px 16px;margin:6px 0 16px}
+.acc-how{margin:10px 0 0;padding-inline-start:22px;display:grid;gap:8px;line-height:1.7}
+.acc-tip{background:#E6F7FD;border-radius:14px;padding:12px 14px;margin-top:14px;color:#0A2347}
+/* invoice */
+.inv{padding:24px}
+.inv-head{display:flex;justify-content:space-between;align-items:center;gap:14px;border-bottom:1px solid #E3EEF7;padding-bottom:14px}
+.inv-seller{text-align:end;display:grid;gap:2px;font-size:14px;color:#3c4d66}
+.inv-seller b{color:var(--navy);font-size:15px}
+.inv-meta{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin:16px 0}
+.inv-meta h1{font-size:clamp(22px,4vw,28px);color:var(--navy);margin:0}
+.inv-meta p{margin:4px 0 0;color:var(--muted)}
+.inv-st{border-radius:999px;padding:6px 14px;font-weight:800;font-size:14px;white-space:nowrap}
+.inv-st.paid{background:#E3F4EA;color:#11602f}.inv-st.partial{background:#FFF2DE;color:#8a4f00}.inv-st.unpaid{background:#fdecea;color:#b3261e}
+.inv-tablewrap{overflow-x:auto}
+.inv-table{width:100%;border-collapse:collapse;font-size:15px}
+.inv-table th{background:#F2F8FE;color:var(--navy);font-weight:700;padding:10px;text-align:start}
+.inv-table td{padding:10px;border-bottom:1px solid #EEF3F9}
+.inv-table .num{text-align:end;white-space:nowrap;font-variant-numeric:tabular-nums}
+.inv-sum{margin:14px 0 0;display:grid;gap:6px;max-width:360px;margin-inline-start:auto}
+.inv-line{display:flex;justify-content:space-between;gap:12px;font-size:15px;color:#3c4d66}
+.inv-line b{color:var(--navy);font-variant-numeric:tabular-nums}
+.inv-line.total{border-top:1px solid #E3EEF7;padding-top:8px;font-size:17px}
+.inv-due{display:flex;justify-content:space-between;align-items:center;border-radius:18px;padding:16px 20px;margin-top:16px;background:#F2F8FE}
+.inv-due span{font-weight:700;color:var(--navy)}
+.inv-due strong{font-size:clamp(28px,6vw,38px);font-weight:800;color:#0057B8;font-variant-numeric:tabular-nums}
+.inv-due.unpaid strong{color:#b3261e}.inv-due.partial strong{color:#c27400}.inv-due.paid strong{color:#138A48}
+.inv-foot{margin-top:18px;padding-top:12px;border-top:1px solid #E3EEF7;font-size:13px;color:var(--muted);text-align:center}
+
 /* Theme B — Minimal Aqua: white, airy, pill shapes, Tajawal */
 :root{--r:26px;--r-lg:34px;--shadow:0 1px 0 rgba(10,35,71,.04)}
 body{font-family:"Tajawal","IBM Plex Sans Arabic",system-ui,sans-serif;font-size:17px}
