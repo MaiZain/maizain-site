@@ -153,15 +153,39 @@
   });
 
   /* JSONP call to the system (works across origins, no CORS needed). */
-  function api(params, cb) {
+  /* System API: plain GET fetch (no extra headers, so no preflight), 25 s timeout, one automatic retry after 2 s,
+     then a JSONP fallback. The system can take 5-10 s to wake after a quiet period. */
+  var API_TIMEOUT = 25000;
+  function jsonp(q, cb) {
     var name = 'mzcb' + Date.now() + Math.floor(Math.random() * 1e4), done = false, s = document.createElement('script');
-    var q = Object.keys(params).map(function (k) { return k + '=' + encodeURIComponent(params[k]); }).join('&');
-    var timer = setTimeout(function () { finish({ok: false, error: 'timeout', slow: true}); }, M.SLOW_MS || 15000);
+    var timer = setTimeout(function () { finish({ok: false, error: 'timeout', slow: true}); }, API_TIMEOUT);
     function finish(d) { if (done) return; done = true; clearTimeout(timer); try { delete window[name]; } catch (e) { window[name] = undefined; } if (s.parentNode) s.parentNode.removeChild(s); cb(d || {ok: false}); }
     window[name] = function (d) { finish(d); };
     s.onerror = function () { finish({ok: false, error: 'network'}); };
     s.src = M.EXEC + '?' + q + '&callback=' + name;
     document.head.appendChild(s);
+  }
+  function fetchOnce(q, cb) {
+    if (!window.fetch) { jsonp(q, cb); return; }
+    var ctl = window.AbortController ? new AbortController() : null, done = false;
+    var timer = setTimeout(function () { if (ctl) ctl.abort(); fin({ok: false, error: 'timeout', slow: true}); }, API_TIMEOUT);
+    function fin(d) { if (done) return; done = true; clearTimeout(timer); cb(d); }
+    fetch(M.EXEC + '?' + q, {redirect: 'follow', credentials: 'omit', signal: ctl ? ctl.signal : undefined})
+      .then(function (r) { return r.json(); })
+      .then(function (d) { fin(d || {ok: false}); })
+      .catch(function () { fin({ok: false, error: 'network'}); });
+  }
+  function api(params, cb) {
+    var q = Object.keys(params).map(function (k) { return k + '=' + encodeURIComponent(params[k]); }).join('&');
+    var transient = function (d) { return d && d.ok === false && (d.error === 'network' || d.error === 'timeout'); };
+    fetchOnce(q, function (d) {
+      if (!transient(d)) { cb(d); return; }
+      setTimeout(function () {
+        fetchOnce(q, function (d2) {
+          if (d2 && d2.error === 'network') jsonp(q, cb); else cb(d2);
+        });
+      }, 2000);
+    });
   }
 
   function isSystemOrigin(o) { return /^https:\/\/[a-z0-9.-]+\.googleusercontent\.com$/i.test(o || ''); }
@@ -258,7 +282,7 @@
         '<p class="bal-note">' + T('هذي الصفحة خاصة فيك. لا تشارك رابطها مع أحد.', 'This page is private to you. Please don’t share its link.') + '</p>';
     };
     var load = function () {
-      bal.innerHTML = '<div class="mz-loader inline"><img src="' + (AR ? '../' : '') + 'assets/img/logo.svg" alt="" width="120" height="54"><span class="spin"></span><p>' + T('لحظة، نجيب رصيدك…', 'Loading your balance…') + '</p></div>';
+      bal.innerHTML = '<div class="mz-loader inline"><img src="' + (AR ? '../' : '') + 'assets/img/logo.svg" alt="" width="120" height="54"><span class="spin"></span><p>' + T('لحظة، جاري التحميل…', 'Loading…') + '</p></div>';
       if (code.toUpperCase() === String(M.DEMO_CODE).toUpperCase()) {
         setTimeout(function () {
           render({ok: true, demo: true, name: T('عميل تجريبي', 'Demo customer'), code: 'C-0000', balance: 8, digital: 8, paper: 0, unit: '18.9L', expires: new Date(Date.now() + 120 * 864e5).toISOString().slice(0, 10),
@@ -277,6 +301,61 @@
     if (!code) {
       bal.innerHTML = '<div class="bal-msg card"><h2>' + T('افتح رصيدك من رمز QR', 'Open your balance from the QR code') + '</h2><p>' + T('رصيدك له رابط خاص فيك. امسح رمز QR اللي على فاتورتك أو بطاقتك، ويفتح لك رصيدك هنا مباشرة.', 'Your balance has a private link. Scan the QR code on your invoice or card and it opens here directly.') + '</p><div class="bal-actions"><a class="btn btn-outline" href="balance.html">' + T('كيف أعرف رصيدي؟', 'How do I check my balance?') + '</a><a class="btn btn-green" href="' + waLink(M.WA, T('أبغى أعرف رصيد كوبوناتي', 'I would like to check my coupon balance')) + '" target="_blank" rel="noopener">' + WA_ICON + T('واتساب', 'WhatsApp') + '</a></div></div>';
     } else load();
+  }
+
+  /* ---------- Invoice page (/i?r=CODE) ---------- */
+  var inv = document.getElementById('mz-invoice');
+  if (inv) {
+    var ip = new URLSearchParams(location.search), rc = (ip.get('r') || '').trim();
+    var money = function (v, cur) { var n = Number(v || 0); return (isNaN(n) ? esc(v) : n.toLocaleString(AR ? 'ar-AE-u-nu-latn' : 'en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2})) + ' ' + esc(cur || 'AED'); };
+    var dfmt = function (iso) { if (!iso) return ''; var d = new Date(iso.length <= 10 ? iso + 'T00:00:00' : iso); return isNaN(d) ? esc(iso) : d.toLocaleDateString(AR ? 'ar-AE-u-nu-latn' : 'en-GB', {day: 'numeric', month: 'long', year: 'numeric'}); };
+    var notFound = function (msg) {
+      inv.innerHTML = '<div class="bal-msg card"><h2>' + msg + '</h2><p>' + T('إذا عندك سؤال عن فاتورتك، راسلنا على واتساب ونساعدك.', 'If you have a question about your invoice, message us on WhatsApp and we will help.') + '</p><div class="bal-actions">' +
+        (rc ? '<button class="btn btn-blue" type="button" id="inv-retry">' + T('حاول مرة ثانية', 'Try again') + '</button>' : '') +
+        '<a class="btn btn-green" href="' + waLink(M.WA, T('عندي سؤال عن فاتورتي', 'I have a question about my invoice')) + '" target="_blank" rel="noopener">' + WA_ICON + T('واتساب', 'WhatsApp') + '</a></div></div>';
+      var r = document.getElementById('inv-retry'); if (r) r.onclick = loadInv;
+    };
+    var renderInv = function (d) {
+      var st = d.status === 'paid' ? 'paid' : d.status === 'partial' ? 'partial' : 'unpaid';
+      var stT = {paid: T('مدفوعة', 'Paid'), partial: T('مدفوعة جزئيًا', 'Partially paid'), unpaid: T('غير مدفوعة', 'Unpaid')}[st];
+      var tax = d.type === 'tax_invoice', s = d.seller || {}, cur = d.currency || 'AED';
+      var rows = (d.items || []).map(function (it) {
+        var nm = AR ? (it.name || it.name_en) : (it.name_en || it.name);
+        return '<tr><td>' + esc(nm) + '</td><td class="num">' + esc(it.qty) + '</td><td class="num">' + money(it.price, '') + '</td><td class="num">' + money(it.total, '') + '</td></tr>';
+      }).join('');
+      var line = function (a, v, cls) { return '<div class="inv-line' + (cls ? ' ' + cls : '') + '"><span>' + a + '</span><b>' + v + '</b></div>'; };
+      inv.innerHTML =
+        '<article class="inv card">' +
+        '<header class="inv-head"><img src="' + (AR ? '../' : '') + 'assets/img/logo.svg" alt="MaiZain" width="120" height="54"><div class="inv-seller"><b>' + esc(AR ? (s.name || s.name_en) : (s.name_en || s.name)) + '</b>' +
+        (tax && s.trn ? '<span>' + T('الرقم الضريبي', 'TRN') + ': <span class="ltr">' + esc(s.trn) + '</span></span>' : '') + '</div></header>' +
+        '<div class="inv-meta"><div><h1>' + (tax ? T('فاتورة ضريبية', 'Tax invoice') : T('فاتورة', 'Invoice')) + ' <span class="ltr">' + esc(d.number || '') + '</span></h1><p>' + dfmt(d.date) + (d.customer ? ' · ' + esc(d.customer) : '') + '</p></div>' +
+        '<span class="inv-st ' + st + '">' + stT + '</span></div>' +
+        '<div class="inv-tablewrap"><table class="inv-table"><thead><tr><th>' + T('الصنف', 'Item') + '</th><th class="num">' + T('الكمية', 'Qty') + '</th><th class="num">' + T('السعر', 'Price') + '</th><th class="num">' + T('المجموع', 'Total') + '</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+        '<div class="inv-sum">' +
+        (Number(d.discount) ? line(T('الخصم', 'Discount'), money(d.discount, cur)) : '') +
+        (tax ? line(T('الصافي', 'Net'), money(d.net, cur)) + line(T('ضريبة القيمة المضافة', 'VAT') + (d.vat_rate ? ' (' + esc(d.vat_rate) + '%)' : ''), money(d.vat, cur)) : '') +
+        line(T('الإجمالي', 'Total'), money(d.total, cur), 'total') +
+        line(T('المدفوع', 'Paid'), money(d.paid, cur)) +
+        (Number(d.coupons) ? line(T('عبوات من الدفتر', 'Bottles from coupon book'), esc(d.coupons)) : '') +
+        '</div>' +
+        '<div class="inv-due ' + st + '"><span>' + T('المتبقي', 'Balance due') + '</span><strong>' + money(d.balance, cur) + '</strong></div>' +
+        '<div class="bal-actions">' +
+        (d.balance_link ? '<a class="btn btn-outline" href="' + esc(d.balance_link) + '">' + T('رصيدي', 'My balance') + '</a>' : '') +
+        '<a class="btn btn-blue" href="' + esc(d.order_link || 'order.html') + '">' + T('اطلب مجددًا', 'Order again') + '</a>' +
+        '<a class="btn btn-green" href="' + waLink(d.whatsapp, T('بخصوص فاتورتي رقم ', 'About my invoice no. ') + (d.number || '')) + '" target="_blank" rel="noopener">' + WA_ICON + T('واتساب', 'WhatsApp') + '</a>' +
+        '</div>' +
+        '<footer class="inv-foot"><span class="ltr">' + esc(s.phone || '') + '</span> · ' + esc(s.email || '') + ' · ' + esc(s.web || 'maizain.ae') + '</footer>' +
+        '</article><p class="bal-note">' + T('هذي الصفحة خاصة فيك. لا تشارك رابطها مع أحد.', 'This page is private to you. Please don’t share its link.') + '</p>';
+    };
+    var loadInv = function () {
+      inv.innerHTML = '<div class="mz-loader inline"><img src="' + (AR ? '../' : '') + 'assets/img/logo.svg" alt="" width="120" height="54"><span class="spin"></span><p>' + T('لحظة، جاري التحميل…', 'Loading…') + '</p></div>';
+      api({api: 'invoice', r: rc}, function (d) {
+        if (d && d.ok) { renderInv(d); ga('invoice_view', {status: d.status || ''}); }
+        else if (d && (d.slow || d.error === 'network')) notFound(T('ما قدرنا نوصل للنظام', 'We couldn’t reach our system'));
+        else notFound(T('الفاتورة غير موجودة', 'Invoice not found'));
+      });
+    };
+    if (!rc) notFound(T('الفاتورة غير موجودة', 'Invoice not found')); else loadInv();
   }
 
   /* ---------- Quote request (/quote) -> WhatsApp ---------- */
@@ -341,106 +420,4 @@
     });
     if (sp2.get('ref') && /^\d{4}$/.test(sp2.get('ph') || '')) { tf.ph.value = sp2.get('ph'); tf.requestSubmit ? tf.requestSubmit() : tf.dispatchEvent(new Event('submit')); }
   }
-})();
-
-;
-/* MaiZain 360° bottle viewer: the label band is re-projected on a cylinder from a panorama, so the bottle turns under fixed light. */
-(function () {
-  var root = (document.documentElement.lang || '').indexOf('ar') === 0 ? '../' : '';
-  var AR = root === '../';
-  var META = {"hh1500":{"w":340,"h":1120,"y0":460,"bh":450,"x0":35,"cx":170.0,"R":135.0,"wp":848,"mw":271},"hh500":{"w":356,"h":1120,"y0":510,"bh":430,"x0":35,"cx":178.5,"R":143.5,"wp":902,"mw":288},"hh250":{"w":414,"h":1120,"y0":450,"bh":450,"x0":36,"cx":206.5,"R":170.5,"wp":1071,"mw":342},"hh200":{"w":504,"h":1120,"y0":450,"bh":430,"x0":40,"cx":243.5,"R":203.5,"wp":1279,"mw":408},"lifeblue":{"w":480,"h":600,"y0":300,"bh":220,"x0":118,"cx":241.5,"R":123.5,"wp":776,"mw":248},"lifepink":{"w":480,"h":600,"y0":300,"bh":220,"x0":118,"cx":242.0,"R":124.0,"wp":779,"mw":249},"lifegolden":{"w":480,"h":600,"y0":300,"bh":220,"x0":121,"cx":242.5,"R":121.5,"wp":763,"mw":244},"gallon":{"w":686,"h":1280,"y0":440,"bh":360,"x0":28,"cx":342.5,"R":314.5,"wp":1976,"mw":630}};
-  function meta() { return Promise.resolve(META); }
-  function img(src) { return new Promise(function (ok, no) { var i = new Image(); i.onload = function () { ok(i); }; i.onerror = no; i.src = src; }); }
-
-  function Viewer(canvas, key) {
-    this.c = canvas; this.k = key; this.phi = 0; this.vel = 0.55; this.auto = true; this.drag = null; this.ready = false;
-  }
-  Viewer.prototype.load = function () {
-    var self = this, k = this.k, b = root + 'assets/360/' + k;
-    return meta().then(function (m) {
-      self.m = m[k];
-      return img(b + '.webp');
-    }).then(function (atlas) {
-      var m = self.m; self.atlas = atlas; self.py = m.h; self.my = m.h + m.bh;
-      self.c.width = m.w; self.c.height = m.h;
-      self.ctx = self.c.getContext('2d');
-      self.tmp = document.createElement('canvas'); self.tmp.width = m.mw; self.tmp.height = m.bh; self.tctx = self.tmp.getContext('2d');
-      // fixed lighting: darker edges, soft highlight on the left
-      var sh = document.createElement('canvas'); sh.width = self.tmp.width; sh.height = 1; var sc = sh.getContext('2d');
-      var g = sc.createLinearGradient(0, 0, sh.width, 0);
-      g.addColorStop(0, 'rgb(205,212,222)'); g.addColorStop(0.12, 'rgb(246,248,251)'); g.addColorStop(0.5, '#fff'); g.addColorStop(0.88, 'rgb(246,248,251)'); g.addColorStop(1, 'rgb(205,212,222)');
-      sc.fillStyle = g; sc.fillRect(0, 0, sh.width, 1); self.shade = sh;
-      var hl = document.createElement('canvas'); hl.width = self.tmp.width; hl.height = 1; var hc = hl.getContext('2d');
-      var g2 = hc.createLinearGradient(0, 0, hl.width, 0);
-      g2.addColorStop(0.22, 'rgba(255,255,255,0)'); g2.addColorStop(0.3, 'rgba(255,255,255,.22)'); g2.addColorStop(0.36, 'rgba(255,255,255,0)');
-      hc.fillStyle = g2; hc.fillRect(0, 0, hl.width, 1); self.hl = hl;
-      self.ready = true; self.draw();
-    });
-  };
-  Viewer.prototype.draw = function () {
-    if (!this.ready) return;
-    var m = this.m, t = this.tctx, w = this.tmp.width, R = m.R, cx = m.cx - m.x0, wp = m.wp, bh = m.bh;
-    this.ctx.drawImage(this.atlas, 0, 0, m.w, m.h, 0, 0, m.w, m.h);
-    t.globalCompositeOperation = 'source-over'; t.clearRect(0, 0, w, bh);
-    for (var x = 0; x < w; x++) {
-      var s = (x + 0.5 - cx) / R; if (s <= -1 || s >= 1) continue;
-      var th = Math.PI / 2 + Math.asin(s) + this.phi;
-      var u = ((th / (2 * Math.PI)) % 1 + 1) % 1 * wp;
-      var ui = Math.min(wp - 1, Math.floor(u));
-      t.drawImage(this.atlas, ui, this.py, 1, bh, x, 0, 1, bh);
-    }
-    t.globalCompositeOperation = 'multiply'; t.drawImage(this.shade, 0, 0, w, bh);
-    t.globalCompositeOperation = 'screen'; t.drawImage(this.hl, 0, 0, w, bh);
-    t.globalCompositeOperation = 'destination-in'; t.drawImage(this.atlas, 0, this.my, m.mw, bh, 0, 0, m.mw, bh);
-    this.ctx.drawImage(this.tmp, m.x0, m.y0);
-  };
-  Viewer.prototype.start = function () {
-    var self = this, last = performance.now(); this.run = true;
-    function tick(now) {
-      if (!self.run) return;
-      var dt = Math.min(0.05, (now - last) / 1000); last = now;
-      if (!self.drag) {
-        if (self.auto) self.phi += 0.55 * dt; else { self.phi += self.vel * dt; self.vel *= Math.pow(0.12, dt); if (Math.abs(self.vel) < 0.02) { self.vel = 0; } }
-      }
-      self.draw(); requestAnimationFrame(tick);
-    }
-    requestAnimationFrame(tick);
-    var c = this.c;
-    c.addEventListener('pointerdown', function (e) { self.auto = false; self.drag = {x: e.clientX, t: performance.now(), phi: self.phi}; c.setPointerCapture(e.pointerId); });
-    c.addEventListener('pointermove', function (e) {
-      if (!self.drag) return;
-      var r = c.getBoundingClientRect(), k = (self.m.R / self.m.w) * r.width;
-      var nphi = self.drag.phi - (e.clientX - self.drag.x) / k;
-      var now = performance.now(), dt = Math.max(0.001, (now - self.drag.t) / 1000);
-      self.vel = (nphi - self.phi) / dt * 0.6; self.phi = nphi; self.drag.t = now; self.drag.phi = nphi; self.drag.x = e.clientX;
-    });
-    function up() { self.drag = null; }
-    c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
-  };
-  Viewer.prototype.stop = function () { this.run = false; };
-  window.MZ360 = {Viewer: Viewer};
-
-  /* Modal opened by any [data-360] button */
-  var modal = null, cur = null;
-  function open(key, title) {
-    if (!modal) {
-      modal = document.createElement('div'); modal.className = 'v360-modal'; modal.setAttribute('role', 'dialog'); modal.setAttribute('aria-modal', 'true');
-      modal.innerHTML = '<div class="v360-box"><button type="button" class="v360-x" aria-label="' + (AR ? 'إغلاق' : 'Close') + '">×</button><h3 class="v360-t"></h3><div class="v360-stage"><canvas></canvas><span class="v360-load"></span></div><p class="v360-hint">' + (AR ? 'اسحب يمين ويسار عشان تدوّر العبوة' : 'Drag left or right to turn the bottle') + '</p></div>';
-      document.body.appendChild(modal);
-      modal.addEventListener('click', function (e) { if (e.target === modal || e.target.classList.contains('v360-x')) close(); });
-      document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && modal.classList.contains('open')) close(); });
-    }
-    modal.querySelector('.v360-t').textContent = title || '';
-    var old = modal.querySelector('canvas'), cv = document.createElement('canvas'); old.parentNode.replaceChild(cv, old);
-    modal.classList.add('open', 'loading'); document.body.style.overflow = 'hidden';
-    if (cur) cur.stop();
-    cur = new Viewer(cv, key);
-    cur.load().then(function () { modal.classList.remove('loading'); cur.start(); }).catch(function () { modal.classList.remove('loading'); });
-    try { if (typeof gtag === 'function') gtag('event', 'view_360', {product: key}); } catch (e) {}
-  }
-  function close() { modal.classList.remove('open'); document.body.style.overflow = ''; if (cur) cur.stop(); }
-  document.addEventListener('click', function (e) {
-    var b = e.target.closest && e.target.closest('[data-360]');
-    if (!b) return; e.preventDefault(); open(b.getAttribute('data-360'), b.getAttribute('data-360-title'));
-  });
 })();
